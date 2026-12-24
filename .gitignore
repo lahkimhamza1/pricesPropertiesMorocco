@@ -4,3 +4,7 @@ maps/
 memory-bank/
 resources/
 data/
+.env
+*.pyc
+tests/
+src/__pycache__/

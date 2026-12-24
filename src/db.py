@@ -68,6 +68,19 @@ CREATE TABLE IF NOT EXISTS property_location (
     location_type TEXT DEFAULT 'approx'          -- 'approx' | 'exact'
 );
 
+-- Neighborhood centroids resolved via Google Places API (see src/geocode.py).
+-- Google storage policy: only place_id may be stored permanently; latitude/
+-- longitude are a cache that must be refreshed after 30 days (resolved_at).
+CREATE TABLE IF NOT EXISTS neighborhood_location (
+    neighborhood_id   INTEGER PRIMARY KEY REFERENCES neighborhood(neighborhood_id),
+    place_id          TEXT NOT NULL,
+    formatted_address TEXT,
+    latitude          REAL,
+    longitude         REAL,
+    resolved_at       TEXT NOT NULL,             -- ISO UTC timestamp
+    location_type     TEXT DEFAULT 'approx'      -- 'approx' | 'exact'
+);
+
 CREATE INDEX IF NOT EXISTS idx_property_city         ON property(city_id);
 CREATE INDEX IF NOT EXISTS idx_property_price        ON property(price_mad);
 CREATE INDEX IF NOT EXISTS idx_property_neighborhood ON property(neighborhood_id);
@@ -187,6 +200,33 @@ def has_location(conn: sqlite3.Connection, property_id: int) -> bool:
         (property_id,),
     ).fetchone()
     return row is not None
+
+
+def get_neighborhood_location(conn: sqlite3.Connection, neighborhood_id: int) -> sqlite3.Row | None:
+    return conn.execute(
+        "SELECT * FROM neighborhood_location WHERE neighborhood_id = ?",
+        (neighborhood_id,),
+    ).fetchone()
+
+
+def upsert_neighborhood_location(conn: sqlite3.Connection, neighborhood_id: int, *,
+                                 place_id: str, formatted_address: str | None,
+                                 latitude: float, longitude: float) -> None:
+    conn.execute(
+        """
+        INSERT INTO neighborhood_location
+            (neighborhood_id, place_id, formatted_address, latitude, longitude,
+             resolved_at, location_type)
+        VALUES (?, ?, ?, ?, ?, ?, 'approx')
+        ON CONFLICT(neighborhood_id) DO UPDATE SET
+            place_id = excluded.place_id,
+            formatted_address = excluded.formatted_address,
+            latitude = excluded.latitude,
+            longitude = excluded.longitude,
+            resolved_at = excluded.resolved_at
+        """,
+        (neighborhood_id, place_id, formatted_address, latitude, longitude, _utc_now()),
+    )
 
 
 def save_listings(conn: sqlite3.Connection, rows: list[dict], *,
